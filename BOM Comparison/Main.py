@@ -40,6 +40,22 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
         # Filter out rows where any of the selected master columns is empty
         master_df = master_df.dropna(subset=master_cols)
 
+        # Nested helper function to handle BOM Qty comparison logic
+        def handle_bom_qty(master_data, factory_data):
+            """
+            Compares BOM Qty between master and factory data. Allows multiple matches and
+            returns a comma-separated list of matches or 'No Match' if not found.
+
+            :param master_data: Series of master BOM Qty values
+            :param factory_data: Series of factory BOM Qty values
+            :return: Series with comparison results
+            """
+            factory_data_str = factory_data.astype(str).str.strip()
+            return master_data.apply(
+                lambda qty: ", ".join(factory_data_str[factory_data_str == str(qty).strip()].tolist())
+                if pd.notna(qty) and (factory_data_str == str(qty).strip()).any() else "No Match"
+            )
+
         # Prepare the result DataFrame with comparison logic
         result_df = master_df.copy()
         for i, (master_col, factory_col) in enumerate(zip(master_cols, factory_cols)):
@@ -50,11 +66,15 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
             master_col_index = result_df.columns.get_loc(master_col)
             result_df.insert(master_col_index + 1, new_column_name, None)
 
-            # Map Factory Codes against Master column values
-            result_df[new_column_name] = result_df[master_col].apply(
-                lambda code: factory_col_data[factory_col_data == str(code).strip()].iloc[0]
-                if pd.notna(code) and (factory_col_data == str(code).strip()).any() else None
-            )
+            # Use specific BOM Qty comparison logic for BOM Qty column
+            if master_col == "bom qty":
+                result_df[new_column_name] = handle_bom_qty(result_df[master_col], factory_col_data)
+            else:
+                # Standard one-to-one mapping for other columns (Item code, Item description)
+                result_df[new_column_name] = result_df[master_col].apply(
+                    lambda val: factory_col_data[factory_col_data == str(val).strip()].iloc[0]
+                    if pd.notna(val) and (factory_col_data == str(val).strip()).any() else None
+                )
 
         # Save to Excel and apply formatting
         result_df.to_excel(output_file, index=False, engine="openpyxl")
@@ -82,9 +102,19 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
                 factory_code_cell = ws.cell(row=row, column=result_df.columns.get_loc(f"Factory Code {i+1}") + 1)
                 factory_code = factory_code_cell.value
 
-                if factory_code is None or factory_code == "Wrong Code":
-                    factory_code_cell.value = "Wrong Entry"
-                    factory_code_cell.font = Font(color="FF0000", bold=True)
+                # Formatting for BOM Qty or mismatched data
+                if master_col == "bom qty":
+                    if factory_code == "No Match" or factory_code.strip() == "":
+                        factory_code_cell.value = "No Match"
+                        factory_code_cell.font = Font(color="FF0000", bold=True)
+                    else:
+                        matches = factory_code.split(", ")  # Split multiple matches
+                        if len(matches) > 1:  # Highlight multiple matches
+                            factory_code_cell.font = Font(color="FFA500", italic=True)  # Orange font for multiple matches
+                else:
+                    if factory_code is None or factory_code == "Wrong Code":
+                        factory_code_cell.value = "Wrong Entry"
+                        factory_code_cell.font = Font(color="FF0000", bold=True)
 
                 for col in range(1, ws.max_column + 1):
                     cell = ws.cell(row=row, column=col)
@@ -104,7 +134,6 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
 
     except Exception as e:
         messagebox.showerror("Error", f"An error occurred: {str(e)}")
-
 
 def select_master_file():
     global master_file

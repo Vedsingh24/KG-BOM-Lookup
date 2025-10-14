@@ -3,6 +3,9 @@ from tkinter import Tk, filedialog, Label, Button, messagebox, Frame
 from openpyxl import load_workbook
 from openpyxl.styles import PatternFill, Alignment, Font, Border, Side
 from openpyxl.utils import get_column_letter
+import ctypes
+
+ctypes.windll.shcore.SetProcessDpiAwareness(1)
 
 
 def process_files(master_file, factory_file, output_file="output.xlsx"):
@@ -171,7 +174,7 @@ def process():
 
 root = Tk()
 root.title("Excel Comparator Tool")
-root.geometry("600x400")
+root.geometry("800x400")
 root.resizable(False, False)
 
 TITLE_FONT = ("Helvetica", 16, "bold")

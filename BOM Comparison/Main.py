@@ -43,21 +43,29 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
         # Filter out rows where any of the selected master columns is empty
         master_df = master_df.dropna(subset=master_cols)
 
-        # Nested helper function to handle BOM Qty comparison logic
-        def handle_bom_qty(master_data, factory_data):
+        # Nested helper function to handle BOM Qty mapping logic
+        def handle_bom_qty(master_df, factory_df):
             """
-            Compares BOM Qty between master and factory data. Allows multiple matches and
-            returns a comma-separated list of matches or 'No Match' if not found.
+            Arranges the factory BOM Qty to match the order of master data based on Item Code. If an Item Code
+            from the master is not found in the factory, assigns "No Match".
 
-            :param master_data: Series of master BOM Qty values
-            :param factory_data: Series of factory BOM Qty values
-            :return: Series with comparison results
+            :param master_df: DataFrame containing master data ("Item code", "BOM Qty")
+            :param factory_df: DataFrame containing factory data ("Item code", "BOM Qty")
+            :return: Series containing the matched Factory BOM Qty in the order of the master data.
             """
-            factory_data_str = factory_data.astype(str).str.strip()
-            return master_data.apply(
-                lambda qty: ", ".join(factory_data_str[factory_data_str == str(qty).strip()].tolist())
-                if pd.notna(qty) and (factory_data_str == str(qty).strip()).any() else "No Match"
-            )
+            # Create a mapping of factory Item Code to BOM Qty
+            factory_mapping = dict(zip(factory_df["item code"].astype(str).str.strip(),
+                                       factory_df["bom qty"].astype(str).str.strip()))
+
+            # Apply the mapping to the master DataFrame
+            def get_factory_bom(row):
+                master_item_code = str(row["item code"]).strip()
+                return factory_mapping.get(master_item_code, "No Match")  # Return Factory BOM Qty or "No Match" if not found
+
+            return master_df.apply(get_factory_bom, axis=1)
+
+        # Add the Factory Code 3 column by calling handle_bom_qty
+        master_df["Factory Code 3"] = handle_bom_qty(master_df, factory_df)
 
         # Prepare the result DataFrame with comparison logic
         result_df = master_df.copy()
@@ -65,13 +73,14 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
             factory_col_data = factory_df[factory_col].astype(str).str.strip()
             new_column_name = f"Factory Code {i+1}"
 
-            # Insert a new column for Factory Code comparison
-            master_col_index = result_df.columns.get_loc(master_col)
-            result_df.insert(master_col_index + 1, new_column_name, None)
+            # Insert a new column for Factory Code comparison (if it doesn't already exist)
+            if new_column_name not in result_df.columns:
+                master_col_index = result_df.columns.get_loc(master_col)
+                result_df.insert(master_col_index + 1, new_column_name, None)
 
             # Use specific BOM Qty comparison logic for BOM Qty column
-            if master_col == "bom qty":
-                result_df[new_column_name] = handle_bom_qty(result_df[master_col], factory_col_data)
+            if master_col == "bom qty" and new_column_name == "Factory Code 3":
+                continue  # Skip inserting Factory Code 3 again, as it is already added
             else:
                 # Standard one-to-one mapping for other columns (Item code, Item description)
                 result_df[new_column_name] = result_df[master_col].apply(
@@ -137,7 +146,6 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
 
     except Exception as e:
         messagebox.showerror("Error", f"An error occurred: {str(e)}")
-
 def select_master_file():
     global master_file
     master_file = filedialog.askopenfilename(

@@ -55,8 +55,7 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
             """
             # Create a mapping of factory Item Code to BOM Qty
             factory_mapping = dict(zip(factory_df["item code"].astype(str).str.strip(),
-                                       factory_df["bom qty"].astype(str).str.strip()))
-
+                                       factory_df["bom qty"]))
             # Apply the mapping to the master DataFrame
             def get_factory_bom(row):
                 master_item_code = str(row["item code"]).strip()
@@ -66,6 +65,27 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
 
         # Add the Factory Code 3 column by calling handle_bom_qty
         master_df["Factory Code 3"] = handle_bom_qty(master_df, factory_df)
+
+        # Ensure both BOM Qty and Factory Code 3 are of the same datatype for proper comparison
+        master_df["bom qty"] = pd.to_numeric(master_df["bom qty"], errors="coerce")
+        master_df["Factory Code 3"] = pd.to_numeric(master_df["Factory Code 3"], errors="coerce")
+
+        # Compare BOM Qty between master and Factory Code 3 and mark mismatches as "Wrong Value"
+        def compare_bom_qty(master_bom, factory_bom):
+            """
+            Compares BOM Qty values from master and factory. Marks mismatches as "Wrong Value".
+            """
+            if pd.isna(factory_bom):
+                return "No Match"
+            elif master_bom != factory_bom:
+                return "Wrong Value"
+            else:
+                return factory_bom
+
+        # Apply the comparison function to adjust Factory Code 3 based on BOM Qty mismatches
+        master_df["Factory Code 3"] = master_df.apply(
+            lambda row: compare_bom_qty(row["bom qty"], row["Factory Code 3"]), axis=1
+        )
 
         # Prepare the result DataFrame with comparison logic
         result_df = master_df.copy()
@@ -85,7 +105,7 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
                 # Standard one-to-one mapping for other columns (Item code, Item description)
                 result_df[new_column_name] = result_df[master_col].apply(
                     lambda val: factory_col_data[factory_col_data == str(val).strip()].iloc[0]
-                    if pd.notna(val) and (factory_col_data == str(val).strip()).any() else None
+                    if pd.notna(val) and (factory_col_data == str(val).strip()).any() else "Wrong Entry"
                 )
 
         # Save to Excel and apply formatting
@@ -109,29 +129,14 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
         ws.auto_filter.ref = f"A1:{get_column_letter(ws.max_column)}1"
 
         for row in range(2, len(result_df) + 2):
-            for i, (master_col, factory_col) in enumerate(zip(master_cols, factory_cols)):
-                master_code = ws.cell(row=row, column=result_df.columns.get_loc(master_col) + 1).value
-                factory_code_cell = ws.cell(row=row, column=result_df.columns.get_loc(f"Factory Code {i+1}") + 1)
-                factory_code = factory_code_cell.value
+            factory_code_cell = ws.cell(row=row, column=result_df.columns.get_loc("Factory Code 3") + 1)
+            if factory_code_cell.value == "No Match" or factory_code_cell.value == "Wrong Value":
+                factory_code_cell.font = Font(color="FF0000", bold=True)
 
-                # Formatting for BOM Qty or mismatched data
-                if master_col == "bom qty":
-                    if factory_code == "No Match" or factory_code.strip() == "":
-                        factory_code_cell.value = "No Match"
-                        factory_code_cell.font = Font(color="FF0000", bold=True)
-                    else:
-                        matches = factory_code.split(", ")  # Split multiple matches
-                        if len(matches) > 1:  # Highlight multiple matches
-                            factory_code_cell.font = Font(color="FFA500", italic=True)  # Orange font for multiple matches
-                else:
-                    if factory_code is None or factory_code == "Wrong Code":
-                        factory_code_cell.value = "Wrong Entry"
-                        factory_code_cell.font = Font(color="FF0000", bold=True)
-
-                for col in range(1, ws.max_column + 1):
-                    cell = ws.cell(row=row, column=col)
-                    cell.alignment = Alignment(horizontal="center", vertical="center")
-                    cell.border = thin_border
+            for col in range(1, ws.max_column + 1):
+                cell = ws.cell(row=row, column=col)
+                cell.alignment = Alignment(horizontal="center", vertical="center")
+                cell.border = thin_border
 
         for column_cells in ws.columns:
             max_length = 0

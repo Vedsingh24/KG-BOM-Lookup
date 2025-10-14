@@ -135,6 +135,9 @@ def process_files(master_file, factory_file, output_file="output.xlsx"):
 
             for col in range(1, ws.max_column + 1):
                 cell = ws.cell(row=row, column=col)
+                # Highlight "Wrong Entry" in red and bold
+                if cell.value == "Wrong Entry":
+                    cell.font = Font(color="FF0000", bold=True)
                 cell.alignment = Alignment(horizontal="center", vertical="center")
                 cell.border = thin_border
 
@@ -187,7 +190,7 @@ def process():
 
 root = Tk()
 root.title("Excel Comparator Tool")
-root.geometry("800x400")
+root.geometry("800x500")
 root.resizable(False, False)
 
 TITLE_FONT = ("Helvetica", 16, "bold")
